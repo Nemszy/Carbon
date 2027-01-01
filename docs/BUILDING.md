@@ -14,9 +14,11 @@ build, and a successful build is not a test result.
 
 The workflow installs these Ubuntu packages: `bc`, `bison`, `build-essential`,
 `flex`, `libelf-dev`, `libncurses-dev`, `libssl-dev`, `perl`, and `python3`.
-They provide the compiler, GNU make/binutils, Kconfig generators, and headers
-needed for this x86-64 configuration/build. `dwarves`/`pahole` is optional for
-BTF/DWARF configurations and is not selected by the workflow's `defconfig`.
+The workflow also installs `rsync`, required by `headers_install`. These
+packages provide the compiler, GNU make/binutils, Kconfig generators, and
+headers needed for this x86-64 configuration/build. `dwarves`/`pahole` is
+optional for BTF/DWARF configurations and is not selected by the workflow's
+`defconfig`.
 Rust support is optional and is not selected by this baseline configuration;
 when enabled, use the version requirements in the kernel's
 `Documentation/rust/`.
@@ -25,12 +27,13 @@ when enabled, use the version requirements in the kernel's
 cd linux
 make O=build ARCH=x86_64 defconfig
 make O=build ARCH=x86_64 -j2 bzImage
-make O=build ARCH=x86_64 headers_check
+make O=build ARCH=x86_64 headers_install INSTALL_HDR_PATH=build/headers
 make O=build ARCH=x86_64 -j2 kselftest
 ```
 
-`headers_check` validates exported headers. `kselftest` builds the selftest
-binaries; it does not execute them. Run selected tests from
+`headers_install` exports sanitized UAPI headers and validates that exported
+headers omit kernel-only definitions and contain valid SPDX syscall notes.
+`kselftest` builds the selftest binaries; it does not execute them. Run selected tests from
 `tools/testing/selftests/` on a suitable host with the built kernel booted;
 many require privileges, kernel features, or other host dependencies. The
 workflow does not boot the newly built kernel.
@@ -39,7 +42,9 @@ workflow does not boot the newly built kernel.
 
 systemd uses Meson and Ninja. For its baseline build, the workflow installs the
 toolchain and generators `build-essential`, `gperf`, `meson`, `ninja-build`,
-`pkg-config`, and `python3-jinja2`. It also installs `python3-pexpect` for tests.
+`pkg-config`, `python3-jinja2`, and `python3-pefile`. `python3-pefile` is
+required by upstream `ukify` when Ninja generates its shell completions. The
+workflow also installs `python3-pexpect` for tests.
 
 The workflow installs these feature-library development packages:
 `libacl1-dev`, `libapparmor-dev`, `libaudit-dev`, `libcap-dev`,
@@ -70,10 +75,13 @@ install over the host system.
 
 ## Validation Results
 
-No successful full kernel build, systemd build, or project test run has yet
-been recorded. A local Linux build was terminated when compilation was moved
-to GitHub Actions; it must not be counted as a pass. Local Linux defconfig and
-systemd Meson configuration checks had succeeded previously, but those are
-configuration results only. The pinned workflow must complete before build or
-test results can be reported. Update this section with the Actions run URL,
-commit IDs, result, and any warnings/failures after it finishes.
+The first GitHub Actions run (`53081366530`) established that Linux x86-64
+`defconfig` and `bzImage` succeeded. Its next step failed because this upstream
+revision has no `headers_check` target; `kselftest` build was skipped. The
+workflow now uses `headers_install` and installs its `rsync` prerequisite.
+
+systemd Meson configuration succeeded and Ninja built 2,951 of 2,972 targets,
+then failed while generating ukify shell completions because `python3-pefile`
+was missing. Its Meson tests were skipped. The workflow now installs that
+module. A corrected Actions run is pending; do not treat the first run as a
+passing validation. No local compilation result is counted.

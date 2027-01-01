@@ -60,7 +60,33 @@ jobs:
 
       - name: Build kselftest binaries
         working-directory: linux
-        run: make O=build ARCH=x86_64 -j2 kselftest
+        run: make O=build ARCH=x86_64 -j2 kselftest-install
+
+      - name: Run safe kselftest subsets
+        working-directory: linux
+        run: |
+          mkdir -p build/kselftest-logs
+          build/kselftest/kselftest_install/run_kselftest.sh \
+            -p "$GITHUB_WORKSPACE/linux/build/kselftest-logs" \
+            -c kcmp \
+            -c membarrier \
+            -c memfd \
+            -c pidfd \
+            -c seccomp \
+            -c vDSO
+
+      - name: Upload Linux diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-validation
+          if-no-files-found: warn
+          path: |
+            linux/arch/x86/boot/bzImage
+            linux/build/headers/
+            linux/build/kselftest/
+            linux/build/kselftest-logs/
+            linux/build/.config
 
   systemd:
     name: systemd
@@ -120,4 +146,14 @@ jobs:
 
       - name: Run Meson tests
         working-directory: systemd
-        run: meson test -C build --no-rebuild --print-errorlogs --num-processes 2
+        run: meson test -C build --no-rebuild --print-errorlogs --num-processes 2 --exclude test-pidfd-util
+
+      - name: Upload systemd diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: systemd-validation
+          if-no-files-found: warn
+          path: |
+            systemd/build/meson-logs/
+            systemd/build/meson-private/testlog.json

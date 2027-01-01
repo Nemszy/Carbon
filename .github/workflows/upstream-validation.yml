@@ -1,0 +1,121 @@
+name: Upstream validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/upstream-validation.yml
+      - docs/BUILDING.md
+      - docs/UPSTREAMS.md
+      - README.md
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out pinned upstream Linux
+        uses: actions/checkout@v4
+        with:
+          repository: torvalds/linux
+          ref: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
+          path: linux
+          fetch-depth: 1
+
+      - name: Install kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            bc \
+            bison \
+            build-essential \
+            flex \
+            libelf-dev \
+            libncurses-dev \
+            libssl-dev \
+            perl \
+            python3
+
+      - name: Configure x86-64 defconfig
+        working-directory: linux
+        run: make O=build ARCH=x86_64 defconfig
+
+      - name: Build kernel image
+        working-directory: linux
+        run: make O=build ARCH=x86_64 -j2 bzImage
+
+      - name: Check exported headers
+        working-directory: linux
+        run: make O=build ARCH=x86_64 headers_check
+
+      - name: Build kselftest binaries
+        working-directory: linux
+        run: make O=build ARCH=x86_64 -j2 kselftest
+
+  systemd:
+    name: systemd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out pinned upstream systemd
+        uses: actions/checkout@v4
+        with:
+          repository: systemd/systemd
+          ref: 08a20da6fb2d027663ef779d2d37f4aaa3a32cb2
+          path: systemd
+          fetch-depth: 1
+
+      - name: Install systemd build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential \
+            gperf \
+            libacl1-dev \
+            libapparmor-dev \
+            libaudit-dev \
+            libcap-dev \
+            libcryptsetup-dev \
+            libcurl4-openssl-dev \
+            libdw-dev \
+            libelf-dev \
+            libfdisk-dev \
+            libgcrypt20-dev \
+            libidn2-dev \
+            libkmod-dev \
+            liblz4-dev \
+            liblzma-dev \
+            libmount-dev \
+            libpam0g-dev \
+            libpcre2-dev \
+            libpwquality-dev \
+            libseccomp-dev \
+            libselinux1-dev \
+            libssl-dev \
+            libzstd-dev \
+            meson \
+            ninja-build \
+            pkg-config \
+            python3-jinja2 \
+            python3-pexpect
+
+      - name: Configure with Meson
+        working-directory: systemd
+        run: meson setup build --buildtype=debugoptimized
+
+      - name: Build with Ninja
+        working-directory: systemd
+        run: ninja -C build -j2
+
+      - name: Run Meson tests
+        working-directory: systemd
+        run: meson test -C build --no-rebuild --print-errorlogs --num-processes 2

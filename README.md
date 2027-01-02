@@ -1,34 +1,20 @@
-# Carbon
+# Carbon Kernel
 
-Carbon is the foundation for the Alloy operating system. This repository holds
-the project-level guidance for two independently versioned source checkouts:
-the Linux kernel and systemd. They are separate Git repositories, not a merged
-source tree.
+Carbon Kernel is a Linux-kernel-based project. This repository contains its x86-64
+hardware configuration profile, upstream tracking guidance, and validation workflow.
+It is not a complete operating system or distribution.
 
-## Repository state
+## Repository layout
 
-The initial Carbon checkout contained only this README and the existing root
-`LICENSE`, on `main` at `ec40012`. It was not a clone of Linux or systemd and
-had no project-specific kernel or systemd changes. The root license is retained
-as-is; it does not replace either upstream project's license.
+- `linux/` is the separate upstream Linux source checkout; develop on its `carbon`
+  branch and retain upstream history.
+- `config/x86_64.fragment` describes selected upstream drivers and subsystems.
+- `patches/linux/` documents any future Carbon-specific kernel patch series.
+- `docs/` contains build, contribution, security, and upstream-tracking guidance.
 
-## Layout
-
-- `linux/` is the complete Linux `master` commit history with a local `carbon`
-  branch; historical blobs are fetched on demand.
-- `systemd/` is the full-history systemd checkout, with a local `carbon` branch.
-- `docs/` describes upstream tracking, contributions, builds, tests, and
-  security updates.
-- `patches/linux/` and `patches/systemd/` hold documented Carbon patch series;
-  both contain no patches at initialization.
-
-The two source directories are independent Git working trees and are excluded
-from the root repository's ordinary file tracking. Keep Carbon-level guidance
-and patch records in this repository; commit source changes in the appropriate
-project repository.
+The root `LICENSE` is retained as-is and does not replace Linux's licenses. The
+GitHub Actions workflow builds the pinned upstream kernel with the Carbon
+configuration profile; it does not claim that hardware was exercised.
 
 See [UPSTREAMS.md](docs/UPSTREAMS.md), [CONTRIBUTING.md](docs/CONTRIBUTING.md),
 [BUILDING.md](docs/BUILDING.md), and [SECURITY.md](docs/SECURITY.md).
-
-Pinned upstream build validation runs through
-[GitHub Actions](.github/workflows/upstream-validation.yml).

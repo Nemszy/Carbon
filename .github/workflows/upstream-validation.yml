@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/upstream-validation.yml
+      - config/x86_64.fragment
       - docs/BUILDING.md
       - docs/UPSTREAMS.md
       - README.md
@@ -15,7 +16,7 @@ permissions:
 
 concurrency:
   group: upstream-validation-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   linux:
@@ -50,9 +51,31 @@ jobs:
         working-directory: linux
         run: make O=build ARCH=x86_64 defconfig
 
-      - name: Build kernel image
+      - name: Apply and validate Carbon hardware profile
         working-directory: linux
-        run: make O=build ARCH=x86_64 -j2 bzImage
+        run: |
+          scripts/kconfig/merge_config.sh -m -O build build/.config \
+            "$GITHUB_WORKSPACE/config/x86_64.fragment"
+          make O=build ARCH=x86_64 olddefconfig
+          failures=0
+          while IFS='=' read -r option expected; do
+            [[ "$option" == CONFIG_* ]] || continue
+            actual=$(scripts/config --file build/.config --keep-case --state "${option#CONFIG_}")
+            if [[ "$actual" != "${expected,,}" ]]; then
+              printf 'CONFIG CHECK FAILED: %s expected=%s actual=%s\n' \
+                "$option" "$expected" "$actual"
+              failures=1
+            fi
+          done < "$GITHUB_WORKSPACE/config/x86_64.fragment"
+          exit "$failures"
+
+      - name: Build kernel image and modules
+        working-directory: linux
+        run: make O=build ARCH=x86_64 -j2 bzImage modules
+
+      - name: Install modules into artifact tree
+        working-directory: linux
+        run: make O=build ARCH=x86_64 INSTALL_MOD_PATH=build/modules modules_install
 
       - name: Install and sanitize exported headers
         working-directory: linux
@@ -75,6 +98,23 @@ jobs:
             -c seccomp \
             -c vDSO
 
+      - name: Run network selftests when namespaces are available
+        working-directory: linux
+        run: |
+          log=build/kselftest-logs/network-namespace-preflight.log
+          mkdir -p build/kselftest-logs
+          if sudo unshare --net true >"$log" 2>&1; then
+            echo "Network namespaces are available on the Actions runner." | tee -a "$log"
+            sudo build/kselftest/kselftest_install/run_kselftest.sh \
+              -p "$GITHUB_WORKSPACE/linux/build/kselftest-logs" \
+              -c net
+          else
+            result=$?
+            printf 'SKIP: runner cannot create a network namespace (unshare exit %s). This is a runner limitation, not a kernel regression.\n' \
+              "$result" | tee -a "$log"
+            cat "$log"
+          fi
+
       - name: Upload Linux diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -82,101 +122,9 @@ jobs:
           name: linux-validation
           if-no-files-found: warn
           path: |
-            linux/arch/x86/boot/bzImage
+            linux/build/arch/x86/boot/bzImage
             linux/build/headers/
+            linux/build/modules/
             linux/build/kselftest/
             linux/build/kselftest-logs/
             linux/build/.config
-
-  systemd:
-    name: systemd
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - name: Check out pinned upstream systemd
-        uses: actions/checkout@v5
-        with:
-          repository: systemd/systemd
-          ref: 08a20da6fb2d027663ef779d2d37f4aaa3a32cb2
-          path: systemd
-          fetch-depth: 1
-
-      - name: Install systemd build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            build-essential \
-            gperf \
-            libacl1-dev \
-            libapparmor-dev \
-            libaudit-dev \
-            libcap-dev \
-            libcryptsetup-dev \
-            libcurl4-openssl-dev \
-            libdw-dev \
-            libelf-dev \
-            libfdisk-dev \
-            libgcrypt20-dev \
-            libidn2-dev \
-            libkmod-dev \
-            liblz4-dev \
-            liblzma-dev \
-            libmount-dev \
-            libpam0g-dev \
-            libpcre2-dev \
-            libpwquality-dev \
-            libseccomp-dev \
-            libselinux1-dev \
-            libssl-dev \
-            libzstd-dev \
-            meson \
-            ninja-build \
-            pkg-config \
-            python3-jinja2 \
-            python3-pefile \
-            python3-pexpect
-
-      - name: Configure with Meson
-        working-directory: systemd
-        run: meson setup build --buildtype=debugoptimized
-
-      - name: Build with Ninja
-        working-directory: systemd
-        run: ninja -C build -j2
-
-      - name: Run Meson tests
-        working-directory: systemd
-        run: |
-          python3 - <<'PY'
-          import subprocess
-
-          listed = subprocess.run(
-              ["meson", "test", "-C", "build", "--no-rebuild", "--list"],
-              check=True,
-              capture_output=True,
-              text=True,
-          )
-          tests = [
-              line.strip()
-              for line in listed.stdout.splitlines()
-              if line.strip() and "test-pidfd-util" not in line.strip()
-          ]
-          subprocess.run(
-              [
-                  "meson", "test", "-C", "build", "--no-rebuild",
-                  "--print-errorlogs", "--num-processes", "2",
-                  *tests,
-              ],
-              check=True,
-          )
-          PY
-
-      - name: Upload systemd diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: systemd-validation
-          if-no-files-found: warn
-          path: |
-            systemd/build/meson-logs/
-            systemd/build/meson-private/testlog.json
